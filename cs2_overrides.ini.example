@@ -1,0 +1,9 @@
+# Copie para cs2_overrides.ini ao lado do cs2_ext.exe. Tudo aqui e DESCONHECIDO (ausente do dump) ate voce medir.
+# Ausente = "nao definido" = feature dependente fica bloqueada (nao e zero).
+# modelstate.bonearray=0x....   # offset do ponteiro de bones dentro de CModelState (a partir de CSkeletonInstance+m_modelState)
+# bone.stride=0x..              # bytes por bone (a posicao Vec3 deve ficar no inicio do elemento)
+# bone.head=..                  # indice do bone da cabeca no modelo do jogador
+# skeleton.pairs=a-b,c-d,...    # pares de bones ligados
+# pawn.aimpunch=0x....          # offset no pawn de um Vec2 float {pitch,yaw} em graus
+# pawn.aimpunch.scale=...       # fator aplicado ao punch (calibrar no jogo)
+# controller.spotbias=0         # ajuste do bit de spottedByMask (indice_controller - 1 - bias)
