@@ -98,6 +98,15 @@ std::unique_ptr<Overlay> Overlay::Create() {
     i.imguiCtx = true;
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::StyleColorsDark();
+    // Segoe UI (regular + bold) se existir no sistema; senao fica a fonte padrao do ImGui. A bold precisa ser a segunda (ui/Menu.cpp).
+    {
+        constexpr wchar_t kRegular[] = L"C:\\Windows\\Fonts\\segoeui.ttf";
+        constexpr wchar_t kBold[] = L"C:\\Windows\\Fonts\\segoeuib.ttf";
+        ImGuiIO& io = ImGui::GetIO();
+        if (GetFileAttributesW(kRegular) != INVALID_FILE_ATTRIBUTES && GetFileAttributesW(kBold) != INVALID_FILE_ATTRIBUTES &&
+            io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16.0f))
+            io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 20.0f);
+    }
     if (!ImGui_ImplWin32_Init(i.hwnd)) return nullptr;
     i.imguiWin32 = true;
     if (!ImGui_ImplDX11_Init(i.dev.Get(), i.ctx.Get())) return nullptr;

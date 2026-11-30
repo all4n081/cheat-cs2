@@ -46,11 +46,16 @@ struct RadarSettings {
     bool teamCheck = true;
 };
 
+struct UiSettings {
+    float accent[4] = {0.36f, 0.56f, 1.0f, 1.0f};  // cor de destaque do painel
+};
+
 struct Settings {
     AimSettings aim;
     TriggerSettings trigger;
     EspSettings esp;
     RadarSettings radar;
+    UiSettings ui;
     bool menuOpen = true;
 };
 

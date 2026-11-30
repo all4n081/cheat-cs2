@@ -15,6 +15,7 @@ add_executable(cs2_ext
     src/features/Aim.cpp
     src/features/Esp.cpp
     src/overlay/Overlay.cpp
+    src/ui/Menu.cpp
     ${IMGUI_DIR}/imgui.cpp
     ${IMGUI_DIR}/imgui_draw.cpp
     ${IMGUI_DIR}/imgui_tables.cpp
