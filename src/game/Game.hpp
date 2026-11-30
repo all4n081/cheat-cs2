@@ -53,7 +53,9 @@ public:
     // Validacao de startup: build, RVAs dentro da imagem. Retorna "" se ok, senao o motivo.
     std::string ValidateImage() const;
     // Auto-teste das constantes estruturais: precisa estar em partida. Retorna "" se ok.
-    std::string SelfTest();
+    std::string SelfTest();           // tenta constantes padrao; se falhar, calibra medindo na build real
+    std::string Diagnostics() const;
+    const std::string& calibrationNote() const { return calibNote_; }
 
     bool Update(Snapshot& out);  // snapshot por frame; false se invalido (fora de partida / leitura parcial)
     bool ReadHealthAlive(std::uintptr_t pawn, int& health) const;  // releitura barata antes de agir
@@ -67,6 +69,12 @@ public:
 private:
     bool ReadPlayer(std::uintptr_t pawn, std::uintptr_t controller, int controllerIndex, Player& p, bool wantName) const;
 
+    bool LoadEntitySystem() const;
+    bool FindLocalController(std::uintptr_t localCtrl, std::uintptr_t localPawn) const;
+
+    config::StructuralConstants params_{config::kStruct};
+    bool systemDirect_ = false;
+    std::string calibNote_;
     mem::Process proc_;
     mem::Module client_, engine_;
     config::Overrides ov_;

@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace cs2::game {
 namespace {
 namespace off = cs2::offsets;
-using config::kStruct;
 
 constexpr float kMaxReach = 400.0f;  // bone da cabeca mais longe que isso do pawn e lixo
 }  // namespace
@@ -38,11 +38,11 @@ std::uintptr_t Game::EntityByIndex(std::uint32_t index) const {
     if (!mem::PlausiblePtr(entitySystem_)) return 0;
     std::uintptr_t chunk = 0;
     const std::uintptr_t chunkSlot =
-        entitySystem_ + kStruct.entityListChunkTableOff + 8ull * (index >> kStruct.entityListChunkShift);
+        entitySystem_ + params_.entityListChunkTableOff + 8ull * (index >> params_.entityListChunkShift);
     if (!proc_.Read(chunkSlot, chunk) || !mem::PlausiblePtr(chunk)) return 0;
     std::uintptr_t ent = 0;
-    const std::uint32_t inChunk = index & ((1u << kStruct.entityListChunkShift) - 1);
-    if (!proc_.Read(chunk + static_cast<std::uintptr_t>(kStruct.entityIdentityStride) * inChunk, ent) || !mem::PlausiblePtr(ent))
+    const std::uint32_t inChunk = index & ((1u << params_.entityListChunkShift) - 1);
+    if (!proc_.Read(chunk + static_cast<std::uintptr_t>(params_.entityIdentityStride) * inChunk, ent) || !mem::PlausiblePtr(ent))
         return 0;
     return ent;
 }
@@ -81,7 +81,7 @@ bool Game::ReadPlayer(std::uintptr_t pawn, std::uintptr_t controller, int contro
     p.origin = origin;
     p.eye = origin + viewOff;
     p.head = p.eye;
-    if (wantName) proc_.ReadCString(controller + off::field::CBasePlayerController_m_iszPlayerName, p.name, kStruct.playerNameMax);
+    if (wantName) proc_.ReadCString(controller + off::field::CBasePlayerController_m_iszPlayerName, p.name, params_.playerNameMax);
 
     if (caps_.bones) {
         std::uintptr_t sceneNode = 0, bones = 0;
@@ -118,7 +118,7 @@ bool Game::Update(Snapshot& out) {
     out.frame = frame_;
 
     std::uintptr_t localPawn = 0, localCtrl = 0;
-    if (!proc_.Read(client_.base + off::rva::client_dwEntityList, entitySystem_) || !mem::PlausiblePtr(entitySystem_)) return false;
+    if (!LoadEntitySystem()) return false;
     if (!proc_.Read(client_.base + off::rva::client_dwLocalPlayerPawn, localPawn) || !mem::PlausiblePtr(localPawn)) return false;
     if (!proc_.Read(client_.base + off::rva::client_dwLocalPlayerController, localCtrl) || !mem::PlausiblePtr(localCtrl)) return false;
     if (!proc_.Read(client_.base + off::rva::client_dwViewMatrix, out.viewMatrix)) return false;
@@ -127,12 +127,12 @@ bool Game::Update(Snapshot& out) {
     for (auto& row : out.viewMatrix.m) for (float f : row) if (!std::isfinite(f)) return false;
 
     bool haveLocal = false;
-    for (int i = 1; i <= kStruct.maxControllers; ++i) {
+    for (int i = 1; i <= params_.maxControllers; ++i) {
         const std::uintptr_t ctrl = EntityByIndex(static_cast<std::uint32_t>(i));
         if (!ctrl) continue;
         std::uint32_t handle = 0;
         if (!proc_.Read(ctrl + off::field::CCSPlayerController_m_hPlayerPawn, handle) || handle == 0xFFFFFFFFu) continue;
-        const std::uintptr_t pawn = EntityByIndex(handle & kStruct.entityIndexMask);
+        const std::uintptr_t pawn = EntityByIndex(handle & params_.entityIndexMask);
         if (!pawn) continue;
         Player p;
         const bool isLocal = (ctrl == localCtrl);
@@ -167,32 +167,84 @@ bool Game::Update(Snapshot& out) {
     out.crosshairPawn = 0;
     std::uint32_t idEnt = 0;
     if (proc_.Read(localPawn + off::field::C_CSPlayerPawn_m_iIDEntIndex, idEnt) && idEnt != 0 && idEnt != 0xFFFFFFFFu)
-        out.crosshairPawn = EntityByIndex(idEnt & kStruct.entityIndexMask);
+        out.crosshairPawn = EntityByIndex(idEnt & params_.entityIndexMask);
     out.valid = true;
     return true;
 }
 
+bool Game::LoadEntitySystem() const {
+    const std::uintptr_t addr = client_.base + off::rva::client_dwEntityList;
+    if (systemDirect_) { entitySystem_ = addr; return true; }
+    return proc_.Read(addr, entitySystem_) && mem::PlausiblePtr(entitySystem_);
+}
+
+bool Game::FindLocalController(std::uintptr_t localCtrl, std::uintptr_t localPawn) const {
+    for (int i = 1; i <= params_.maxControllers; ++i) {
+        if (EntityByIndex(static_cast<std::uint32_t>(i)) != localCtrl) continue;
+        std::uint32_t handle = 0;
+        if (!proc_.Read(localCtrl + off::field::CCSPlayerController_m_hPlayerPawn, handle)) continue;
+        if (EntityByIndex(handle & params_.entityIndexMask) == localPawn) return true;
+    }
+    return false;
+}
+
+std::string Game::Diagnostics() const {
+    char buf[512];
+    std::uintptr_t q[8]{};
+    LoadEntitySystem();
+    proc_.Read(entitySystem_, q);
+    std::snprintf(buf, sizeof(buf),
+                  "entitySystem=0x%llX modo=%s | qwords[0..7]=%llX %llX %llX %llX %llX %llX %llX %llX",
+                  (unsigned long long)entitySystem_, systemDirect_ ? "direto" : "ponteiro", (unsigned long long)q[0],
+                  (unsigned long long)q[1], (unsigned long long)q[2], (unsigned long long)q[3], (unsigned long long)q[4],
+                  (unsigned long long)q[5], (unsigned long long)q[6], (unsigned long long)q[7]);
+    return buf;
+}
+
 std::string Game::SelfTest() {
     std::uintptr_t localPawn = 0, localCtrl = 0;
-    if (!proc_.Read(client_.base + off::rva::client_dwEntityList, entitySystem_) || !mem::PlausiblePtr(entitySystem_))
-        return "dwEntityList nao aponta para um ponteiro plausivel (entre em uma partida/mapa e tente de novo)";
     if (!proc_.Read(client_.base + off::rva::client_dwLocalPlayerPawn, localPawn) || !mem::PlausiblePtr(localPawn))
         return "dwLocalPlayerPawn nulo/implausivel (voce esta em partida?)";
     if (!proc_.Read(client_.base + off::rva::client_dwLocalPlayerController, localCtrl) || !mem::PlausiblePtr(localCtrl))
         return "dwLocalPlayerController nulo/implausivel";
-    for (int i = 1; i <= kStruct.maxControllers; ++i) {
-        if (EntityByIndex(static_cast<std::uint32_t>(i)) != localCtrl) continue;
-        std::uint32_t handle = 0;
-        if (!proc_.Read(localCtrl + off::field::CCSPlayerController_m_hPlayerPawn, handle)) return "falha lendo m_hPlayerPawn";
-        if (EntityByIndex(handle & kStruct.entityIndexMask) != localPawn)
-            return "handle do pawn resolveu para outro endereco: constantes do entity system (mask/stride) nao batem nesta build";
-        std::int32_t health = 0;
-        if (!proc_.Read(localPawn + off::field::C_BaseEntity_m_iHealth, health) || health < 0 || health > 1000)
-            return "m_iHealth implausivel (" + std::to_string(health) + ")";
-        return {};
+
+    // 1) constantes atuais (comunidade), nos dois modos de base
+    for (bool direct : {false, true}) {
+        systemDirect_ = direct;
+        if (!LoadEntitySystem()) continue;
+        if (FindLocalController(localCtrl, localPawn)) { calibNote_ = "constantes padrao confirmadas"; goto ok; }
     }
-    return "controller local nao encontrado nos indices 1.." + std::to_string(kStruct.maxControllers) +
-           ": constantes do entity system (chunk shift/offset/stride) nao batem nesta build";
+    // 2) calibracao: mede na build real qual combinacao acha o controller local (verdade: dwLocalPlayerController/Pawn)
+    {
+        const config::StructuralConstants base = params_;
+        for (bool direct : {false, true}) {
+            systemDirect_ = direct;
+            if (!LoadEntitySystem()) continue;
+            for (std::uint32_t shift : {9u, 8u, 10u})
+                for (std::uint32_t table : {0x10u, 0x0u, 0x8u, 0x18u, 0x20u, 0x28u, 0x30u})
+                    for (std::uint32_t stride = 0x50; stride <= 0x100; stride += 8) {
+                        params_ = base;
+                        params_.entityListChunkShift = shift;
+                        params_.entityListChunkTableOff = table;
+                        params_.entityIdentityStride = stride;
+                        if (FindLocalController(localCtrl, localPawn)) {
+                            char b[200];
+                            std::snprintf(b, sizeof(b), "CALIBRADO nesta build: shift=%u tabela=+0x%X stride=0x%X base=%s", shift, table,
+                                          stride, direct ? "direta" : "ponteiro");
+                            calibNote_ = b;
+                            goto ok;
+                        }
+                    }
+        }
+        params_ = base;
+        systemDirect_ = false;
+        return "controller local nao achado nem apos calibrar (shift/tabela/stride): preciso do diagnostico abaixo";
+    }
+ok:
+    std::int32_t health = 0;
+    if (!proc_.Read(localPawn + off::field::C_BaseEntity_m_iHealth, health) || health < 0 || health > 1000)
+        return "m_iHealth implausivel (" + std::to_string(health) + ")";
+    return {};
 }
 
 }  // namespace cs2::game

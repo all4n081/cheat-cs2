@@ -119,14 +119,21 @@ int main() {
     if (auto e = game.ValidateImage(); !e.empty()) { std::printf("Validacao da imagem falhou: %s\n", e.c_str()); return 1; }
     std::puts("Imagem validada (build bate com o dump). Entre em uma partida/mapa para o auto-teste...");
 
+    std::string lastErr;
+    bool diagShown = false;
     for (;;) {
         if (!game.process().Alive()) { std::puts("cs2.exe encerrou."); return 1; }
         if (GetAsyncKeyState(VK_END) & 0x8000) return 0;
         const std::string e = game.SelfTest();
         if (e.empty()) break;
-        std::printf("  auto-teste: %s\n", e.c_str());
+        if (e != lastErr) { std::printf("  auto-teste: %s\n", e.c_str()); lastErr = e; }
+        if (!diagShown && e.find("nem apos calibrar") != std::string::npos) {
+            std::printf("  DIAGNOSTICO: %s\n", game.Diagnostics().c_str());
+            diagShown = true;
+        }
         std::this_thread::sleep_for(std::chrono::seconds(2));
     }
+    std::printf("  %s\n", game.calibrationNote().c_str());
     std::puts("Auto-teste do entity system OK. Overlay iniciado. INSERT = menu, END = sair.");
     std::printf("Bones: %s | Esqueleto: %s | Recoil: %s\n", game.caps().bones ? "sim" : "nao", game.caps().skeleton ? "sim" : "nao",
                 game.caps().recoil ? "sim" : "nao");
